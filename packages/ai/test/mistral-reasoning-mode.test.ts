@@ -6,7 +6,7 @@ import { getFixtureModel } from "./fixture-models.js";
 
 interface MistralPayload {
 	promptMode?: "reasoning";
-	reasoningEffort?: "none" | "high";
+	reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
 	tools?: Array<{ type: "function"; function: { name: string; parameters: Record<string, unknown> } }>;
 }
 
@@ -35,7 +35,8 @@ async function capturePayload(
 		},
 	});
 
-	await stream.result();
+	const result = await stream.result();
+	expect(result.errorMessage).not.toContain("Input validation failed");
 
 	if (!capturedPayload) {
 		throw new Error("Expected payload to be captured before request failure");
@@ -45,25 +46,54 @@ async function capturePayload(
 }
 
 describe("Mistral reasoning mode selection", () => {
-	const glmModel = {
-		...getFixtureModel<"mistral-conversations">("mistral", "mistral-medium-3.5")!,
-		id: "zai-glm-5-3",
+	const small = getFixtureModel<"mistral-conversations">("mistral", "mistral-small-2603")!;
+	const medium = getFixtureModel<"mistral-conversations">("mistral", "mistral-medium-3.5")!;
+	const glmModel = { ...medium, id: "zai-glm-5-3" };
+	const deepseekModel = { ...medium, id: "deepseek-v4-1-flash-1017" };
+	const deepseekMappedModel: Model<"mistral-conversations"> = {
+		...deepseekModel,
+		thinkingLevelMap: {
+			off: "none",
+			minimal: null,
+			low: "low",
+			medium: null,
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		},
 	};
 
 	it.each([
-		["Mistral Small 4", getFixtureModel<"mistral-conversations">("mistral", "mistral-small-2603")!],
-		["Mistral Medium 3.5", getFixtureModel<"mistral-conversations">("mistral", "mistral-medium-3.5")!],
+		["Mistral Small 4", small],
+		["Mistral Medium 3.5", medium],
 		["GLM, which Mistral rejects prompt_mode for", glmModel],
+		["DeepSeek, which Mistral rejects prompt_mode for", deepseekModel],
 	])("uses reasoning_effort for %s", async (_name, model) => {
 		const payload = await capturePayload(model, { reasoning: "medium" });
-
 		expect(payload.reasoningEffort).toBe("high");
 		expect(payload.promptMode).toBeUndefined();
 	});
 
-	it("omits reasoning controls for Mistral Small 4 when thinking is off", async () => {
-		const payload = await capturePayload(getFixtureModel<"mistral-conversations">("mistral", "mistral-small-2603")!);
+	it.each([
+		[undefined, undefined],
+		["off", "none"],
+		["minimal", "low"],
+		["low", "low"],
+		["medium", "high"],
+		["high", "high"],
+		["xhigh", "xhigh"],
+		["max", "max"],
+	] as const)("maps DeepSeek thinking level %s to reasoning_effort %s", async (reasoning, expectedEffort) => {
+		const payload = await capturePayload(deepseekMappedModel, reasoning ? { reasoning } : undefined);
+		expect(payload.reasoningEffort).toBe(expectedEffort);
+		expect(payload.promptMode).toBeUndefined();
+	});
 
+	it.each([
+		["Mistral Small 4", small],
+		["Mistral Medium 3.5", medium],
+	])("omits reasoning controls for %s when thinking is off", async (_name, model) => {
+		const payload = await capturePayload(model);
 		expect(payload.reasoningEffort).toBeUndefined();
 		expect(payload.promptMode).toBeUndefined();
 	});
@@ -71,20 +101,10 @@ describe("Mistral reasoning mode selection", () => {
 	it("uses prompt_mode for Magistral reasoning models", async () => {
 		const payload = await capturePayload(
 			getFixtureModel<"mistral-conversations">("mistral", "magistral-medium-latest")!,
-			{
-				reasoning: "medium",
-			},
+			{ reasoning: "medium" },
 		);
-
 		expect(payload.promptMode).toBe("reasoning");
 		expect(payload.reasoningEffort).toBeUndefined();
-	});
-
-	it("omits reasoning controls for Mistral Medium 3.5 when thinking is off", async () => {
-		const payload = await capturePayload(getFixtureModel<"mistral-conversations">("mistral", "mistral-medium-3.5")!);
-
-		expect(payload.reasoningEffort).toBeUndefined();
-		expect(payload.promptMode).toBeUndefined();
 	});
 });
 

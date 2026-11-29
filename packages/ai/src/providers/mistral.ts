@@ -6,6 +6,7 @@ import type {
 	CompletionEvent,
 	ContentChunk,
 	FunctionTool,
+	ReasoningEffort,
 } from "@mistralai/mistralai/models/components";
 import { getEnvApiKey } from "../env-api-keys.js";
 import { calculateCost, clampThinkingLevel } from "../models.js";
@@ -40,7 +41,7 @@ const MISTRAL_TOOL_CALL_ID_LENGTH = 9;
 const MAX_MISTRAL_ERROR_BODY_CHARS = 4000;
 
 /** Mistral reasoning-effort values. */
-type MistralReasoningEffort = "none" | "high";
+type MistralReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /** Provider-specific request options for the Mistral API. */
 export interface MistralOptions extends StreamOptions {
@@ -181,12 +182,15 @@ export const streamSimpleMistral: StreamFunction<"mistral-conversations", Simple
 	const clampedReasoning = options?.reasoning ? clampThinkingLevel(model, options.reasoning) : undefined;
 	const reasoning = clampedReasoning === "off" ? undefined : clampedReasoning;
 	const shouldUseReasoning = model.reasoning && reasoning !== undefined;
+	const reasoningEffort =
+		model.reasoning && clampedReasoning !== undefined && usesReasoningEffort(model)
+			? mapReasoningEffort(model, clampedReasoning)
+			: undefined;
 
 	return streamMistral(model, context, {
 		...base,
 		promptMode: shouldUseReasoning && usesPromptModeReasoning(model) ? "reasoning" : undefined,
-		reasoningEffort:
-			shouldUseReasoning && usesReasoningEffort(model) ? mapReasoningEffort(model, reasoning) : undefined,
+		reasoningEffort,
 	} satisfies MistralOptions);
 };
 
@@ -314,7 +318,7 @@ function buildChatPayload(
 	if (options?.maxTokens !== undefined) payload.maxTokens = options.maxTokens;
 	if (options?.toolChoice) payload.toolChoice = mapToolChoice(options.toolChoice);
 	if (options?.promptMode) payload.promptMode = options.promptMode;
-	if (options?.reasoningEffort) payload.reasoningEffort = options.reasoningEffort;
+	if (options?.reasoningEffort) payload.reasoningEffort = options.reasoningEffort as ReasoningEffort;
 
 	if (context.systemPrompt) {
 		payload.messages.unshift({
@@ -784,7 +788,8 @@ function usesReasoningEffort(model: Model<"mistral-conversations">): boolean {
 		model.id === "mistral-small-2603" ||
 		model.id === "mistral-small-latest" ||
 		model.id === "mistral-medium-3.5" ||
-		model.id.startsWith("zai-glm-")
+		model.id.startsWith("zai-glm-") ||
+		model.id.startsWith("deepseek-")
 	);
 }
 
@@ -795,7 +800,10 @@ function usesPromptModeReasoning(model: Model<"mistral-conversations">): boolean
 function mapReasoningEffort(
 	model: Model<"mistral-conversations">,
 	level: Exclude<SimpleStreamOptions["reasoning"], undefined>,
-): MistralReasoningEffort {
+): MistralReasoningEffort | undefined {
+	if (level === "off") {
+		return (model.thinkingLevelMap?.off ?? undefined) as MistralReasoningEffort | undefined;
+	}
 	return (model.thinkingLevelMap?.[level] ?? "high") as MistralReasoningEffort;
 }
 
