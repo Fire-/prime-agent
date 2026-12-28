@@ -1,5 +1,23 @@
 import { DAEMON_CLIENT_ENV_KEYS } from "./daemon-protocol.js";
 
+// Variables that describe one client (a T3 Code thread, a terminal pane) rather than the machine.
+const CLIENT_SCOPED_ENV_PREFIXES = ["T3_", "T3CODE_"];
+const CLIENT_SCOPED_ENV_KEYS: readonly string[] = [...DAEMON_CLIENT_ENV_KEYS, "MISE_OFFLINE"];
+
+/**
+ * The daemon's env without client-scoped variables, as the base for a session worker. The daemon
+ * inherited them from whichever client launched it, so a worker may only get them from its own client.
+ */
+export function stripClientScopedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	return Object.fromEntries(
+		Object.entries(env).filter(
+			([key]) =>
+				!CLIENT_SCOPED_ENV_KEYS.includes(key) &&
+				!CLIENT_SCOPED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)),
+		),
+	);
+}
+
 /** Re-filter client-sent env to the allowlist; the socket peer is untrusted. */
 export function filterClientEnv(env?: Record<string, string>): Record<string, string> | undefined {
 	if (!env) {

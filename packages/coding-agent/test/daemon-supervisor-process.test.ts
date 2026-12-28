@@ -695,6 +695,76 @@ describe("daemon supervisor resident workers", () => {
 		await waitForSocketGone(socketPath);
 	}, 60_000);
 
+	it.each([
+		["client-owned", "client_owned"],
+		["resident", "resident"],
+	] as const)("takes client-specific env only from the %s session's own client", async (_label, lifecycle) => {
+		const root = tempDir();
+		const agentDir = join(root, "agent");
+		const projectDir = join(root, "project");
+		const socketPath = join(tmpdir(), `prime-supervisor-env-${process.pid}-${randomUUID().slice(0, 8)}.sock`);
+		mkdirSync(projectDir, { recursive: true });
+
+		// The daemon inherits the environment of whichever client happened to launch it.
+		const supervisor = spawnSupervisor(agentDir, socketPath, projectDir, [], {
+			T3_MCP_URL: "http://thread-a",
+			T3_MCP_BEARER_TOKEN: "token-a",
+			T3CODE_THREAD_ID: "thread-a",
+			MISE_OFFLINE: "1",
+			HERDR_PANE_ID: "pane-a",
+			PRIME_AGENT_ENV_TEST_SHARED: "from-daemon",
+		});
+		const client = await connectEventually(socketPath, supervisor);
+		const created = await client.request({
+			type: "create",
+			lifecycle,
+			noSession: true,
+			launchEnv: {
+				T3CODE_THREAD_ID: "thread-b",
+				TSX_TSCONFIG_PATH: resolve(__dirname, "../../../tsconfig.json"),
+			},
+			config: { cwd: projectDir, agentDir, noTools: true, noExtensions: true },
+		});
+		if (!created.success) {
+			throw new Error(created.error);
+		}
+		const summary = requireSummary(created.data);
+		if (!summary.workerPid || !summary.activeSessionId) {
+			throw new Error("Worker did not expose its process identity");
+		}
+		workerPids.add(summary.workerPid);
+		const connection = await DaemonAgentConnection.attach(client, summary.activeSessionId, {
+			ownedSession: lifecycle === "client_owned",
+			supportsExtensionUi: false,
+		});
+
+		const names = [
+			"T3_MCP_URL",
+			"T3_MCP_BEARER_TOKEN",
+			"T3CODE_THREAD_ID",
+			"MISE_OFFLINE",
+			"HERDR_PANE_ID",
+			"PRIME_AGENT_ENV_TEST_SHARED",
+		];
+		const result = await connection.executeBashAndWait(
+			names.map((name) => `echo "${name}=\${${name}-unset}"`).join("; "),
+		);
+
+		expect(result.output.trim().split("\n")).toEqual([
+			"T3_MCP_URL=unset",
+			"T3_MCP_BEARER_TOKEN=unset",
+			"T3CODE_THREAD_ID=thread-b",
+			"MISE_OFFLINE=unset",
+			"HERDR_PANE_ID=unset",
+			"PRIME_AGENT_ENV_TEST_SHARED=from-daemon",
+		]);
+
+		await connection.dispose();
+		await client.request({ type: "shutdown" });
+		client.close();
+		await waitForSocketGone(socketPath);
+	});
+
 	it("releases an adopted client-owned worker when disposal races supervisor replacement", async () => {
 		const root = tempDir();
 		const agentDir = join(root, "agent");
