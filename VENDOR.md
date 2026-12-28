@@ -25,10 +25,12 @@ option either.
 ```
 origin/main              ← upstream (Rust now; never commit here, never merge)
 ts/main                  ← pinned TS base (v0.9.8, 7d442aafa; overlay base)
-├── overlay/tooling
+├── overlay/autonomous-events
 ├── overlay/bash-timeout-heartbeat
 ├── overlay/daemon-event-stream-backpressure
-├── overlay/autonomous-events
+├── overlay/dev-infra
+├── overlay/mistral
+├── overlay/post-abort-prompt-admission
 ├── overlay/reload-command
 └── local                ← integration branch (merge commits ONLY)
 ```
