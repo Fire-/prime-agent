@@ -1480,12 +1480,17 @@ export class DaemonAgentConnection implements AgentConnection {
 		}
 	}
 
-	async setModel(provider: string, modelId: string): Promise<AgentConnectionModel> {
+	async setModel(
+		provider: string,
+		modelId: string,
+		options?: { persistDefault?: boolean },
+	): Promise<AgentConnectionModel> {
 		return this.requestData<AgentConnectionModel>({
 			type: "set_model",
 			activeSessionId: this.activeSessionId,
 			provider,
 			modelId,
+			...(options?.persistDefault === false ? { persistDefault: false } : {}),
 		});
 	}
 
@@ -1506,8 +1511,13 @@ export class DaemonAgentConnection implements AgentConnection {
 		});
 	}
 
-	async setThinkingLevel(level: ThinkingLevel): Promise<void> {
-		await this.requestOk({ type: "set_thinking_level", activeSessionId: this.activeSessionId, level });
+	async setThinkingLevel(level: ThinkingLevel, options?: { persistDefault?: boolean }): Promise<void> {
+		await this.requestOk({
+			type: "set_thinking_level",
+			activeSessionId: this.activeSessionId,
+			level,
+			...(options?.persistDefault === false ? { persistDefault: false } : {}),
+		});
 	}
 
 	async setServiceTier(serviceTier: ServiceTier): Promise<void> {

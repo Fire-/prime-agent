@@ -114,7 +114,10 @@ export type DaemonServerCapability =
 	| "owned_prompt_cancellation"
 	| "acp_mcp_servers"
 	| "direct_peer_transport"
-	| "abort_and_send_queued";
+	| "abort_and_send_queued"
+	// The daemon honors persistDefault: false on set_model and set_thinking_level. An older daemon
+	// would ignore the field and save the default, so clients must check before sending it.
+	| "transient_model_selection";
 
 export type DaemonReplayStatus = "complete" | "partial" | "unavailable";
 
@@ -160,6 +163,7 @@ export const DAEMON_DEFAULT_SERVER_CAPABILITIES: readonly DaemonServerCapability
 	"session_input_pause",
 	"acp_mcp_servers",
 	"abort_and_send_queued",
+	"transient_model_selection",
 ];
 
 /** Single-use short-lived credential for one direct TUI connection to one worker process incarnation. */
@@ -609,10 +613,23 @@ export type DaemonCommand =
 			promoteOwnedSession?: boolean;
 	  }
 	| { id?: string; type: "heartbeat_update"; activeSessionId: string; action: AgentHeartbeatUpdateAction }
-	| { id?: string; type: "set_model"; activeSessionId: string; provider: string; modelId: string }
+	| {
+			id?: string;
+			type: "set_model";
+			activeSessionId: string;
+			provider: string;
+			modelId: string;
+			persistDefault?: boolean;
+	  }
 	| { id?: string; type: "cycle_model"; activeSessionId: string; direction?: "forward" | "backward" }
 	| { id?: string; type: "set_scoped_models"; activeSessionId: string; scopedModels: AgentConnectionScopedModel[] }
-	| { id?: string; type: "set_thinking_level"; activeSessionId: string; level: ThinkingLevel }
+	| {
+			id?: string;
+			type: "set_thinking_level";
+			activeSessionId: string;
+			level: ThinkingLevel;
+			persistDefault?: boolean;
+	  }
 	| { id?: string; type: "set_service_tier"; activeSessionId: string; serviceTier: ServiceTier }
 	| { id?: string; type: "cycle_thinking_level"; activeSessionId: string }
 	| { id?: string; type: "set_transport"; activeSessionId: string; transport: Transport }
@@ -686,6 +703,11 @@ export interface DaemonCommandCompatibility {
 const LEGACY_DAEMON_COMMAND = { minProtocol: 7 } as const;
 const CURRENT_DAEMON_COMMAND = { minProtocol: 7 } as const;
 const RLM_MAX_DEPTH_COMMAND = { minProtocol: 7, minSchemaRevision: 11 } as const;
+// No minSchemaRevision: bumping the schema would make new clients replace a running older daemon.
+const TRANSIENT_MODEL_SELECTION_COMMAND = {
+	minProtocol: 7,
+	capability: "transient_model_selection",
+} as const;
 const SESSION_INPUT_ADMISSION_COMMAND = {
 	minProtocol: 7,
 	capability: "session_input_admission",
@@ -1002,6 +1024,9 @@ export function getDaemonCommandCompatibilities(command: DaemonCommand): readonl
 	}
 	if (command.type === "wait_for_headless_completion" && command.waitForRlmQuiescence === true) {
 		requirements.push(RLM_QUIESCENCE_BARRIER_COMMAND);
+	}
+	if ((command.type === "set_model" || command.type === "set_thinking_level") && command.persistDefault === false) {
+		requirements.push(TRANSIENT_MODEL_SELECTION_COMMAND);
 	}
 	if (command.type === "cancel_prompt_admission" && command.cancelOwned === true) {
 		requirements.push(OWNED_PROMPT_CANCELLATION_COMMAND);

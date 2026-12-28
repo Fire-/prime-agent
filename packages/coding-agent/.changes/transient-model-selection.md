@@ -1,0 +1,1 @@
+- Added `persistDefault: false` to the `set_model` and `set_thinking_level` RPC and daemon commands, which changes a session without saving your default model or thinking level.

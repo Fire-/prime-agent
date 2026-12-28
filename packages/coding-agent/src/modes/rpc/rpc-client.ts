@@ -241,8 +241,12 @@ export class RpcClient {
 	/**
 	 * Set model by provider and ID.
 	 */
-	async setModel(provider: string, modelId: string): Promise<{ provider: string; id: string }> {
-		const response = await this.send({ type: "set_model", provider, modelId });
+	async setModel(
+		provider: string,
+		modelId: string,
+		options?: { persistDefault?: boolean },
+	): Promise<{ provider: string; id: string }> {
+		const response = await this.send({ type: "set_model", provider, modelId, ...options });
 		return this.getData(response);
 	}
 
@@ -269,8 +273,8 @@ export class RpcClient {
 	/**
 	 * Set thinking level.
 	 */
-	async setThinkingLevel(level: ThinkingLevel): Promise<void> {
-		await this.send({ type: "set_thinking_level", level });
+	async setThinkingLevel(level: ThinkingLevel, options?: { persistDefault?: boolean }): Promise<void> {
+		await this.send({ type: "set_thinking_level", level, ...options });
 	}
 
 	/**

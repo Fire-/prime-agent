@@ -260,7 +260,7 @@ When the target closes, RPC emits `observed_session_closed`. Stop watching expli
 
 #### set_model
 
-Switch to a specific model.
+Switch to a specific model. The choice is saved as your default unless `persistDefault` is `false`, which changes only this session. `set_thinking_level` accepts the same field. A daemon that predates the field rejects the command instead of saving the default.
 
 ```json
 {"type": "set_model", "provider": "anthropic", "modelId": "claude-sonnet-4-20250514"}
