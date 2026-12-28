@@ -167,6 +167,19 @@ export function signalProcessGroupIfHeld(pgid: number, signal: NodeJS.Signals): 
 	return true;
 }
 
+/**
+ * SIGKILL what is left of a process group after its leader has exited. While no process has the
+ * leader's pid, only the group's own leftover members can hold that group id.
+ */
+export function killLeftoverProcessGroup(pgid: number): void {
+	if (process.platform === "win32" || processIdExists(pgid)) return;
+	try {
+		process.kill(-pgid, "SIGKILL");
+	} catch {
+		// Nothing was left running.
+	}
+}
+
 export function signalProcessGroupOrProcess(pid: number, signal: NodeJS.Signals): void {
 	try {
 		process.kill(-pid, signal);

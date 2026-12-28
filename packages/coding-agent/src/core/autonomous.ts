@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { AssistantMessage, Usage, UserMessage } from "@earendil-works/pi-ai";
-import { spawnHidden, waitForChildProcess } from "../utils/child-process.js";
+import { killLeftoverProcessGroup, spawnHidden, waitForChildProcess } from "../utils/child-process.js";
 import { killProcessTree, trackDetachedChildPid, untrackDetachedChildPid } from "../utils/shell.js";
 
 export interface AgentAutonomousConfig {
@@ -765,6 +765,7 @@ function runChildProcess(
 			}
 			options.signal?.removeEventListener("abort", abort);
 			if (child.pid) {
+				killLeftoverProcessGroup(child.pid);
 				untrackDetachedChildPid(child.pid);
 			}
 			resolve({ ...result, stdout, stderr, error, timedOut, outputTruncated });

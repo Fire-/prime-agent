@@ -55,6 +55,7 @@ import { SettingsManager } from "../../core/settings-manager.js";
 import { writeFileAtomicSync } from "../../utils/atomic-file.js";
 import {
 	isProcessAlive,
+	killLeftoverProcessGroup,
 	processIdExists,
 	signalProcessGroupOrProcess,
 	spawnHidden,
@@ -3414,6 +3415,9 @@ export class DaemonSupervisor {
 				})
 			: () => {};
 		child.once("close", detachWorkerStderr);
+		child.once("exit", () => {
+			if (child.pid) this.killExitedWorkerProcesses(child.pid, orphanProcessJournalPath);
+		});
 		const childClosed = new Promise<void>((resolveClose) => child.once("close", () => resolveClose()));
 		let spawnFailure: Error | undefined;
 		const spawnSettled = new Promise<void>((resolveSpawn) => {
@@ -6811,6 +6815,24 @@ export class DaemonSupervisor {
 		};
 	}
 
+	/** Kill what a dead worker left running: its own process group and the groups it journaled. */
+	private killExitedWorkerProcesses(workerPid: number, orphanProcessJournalPath: string | undefined): void {
+		killLeftoverProcessGroup(workerPid);
+		if (!orphanProcessJournalPath) return;
+		try {
+			for (const orphan of readActiveOrphanProcesses(orphanProcessJournalPath, workerPid)) {
+				// Journaled pids are group leaders: a live one must prove its identity.
+				if (processIdExists(orphan.pid)) {
+					if (shouldReapOrphanProcess(orphan)) killOrphanProcess(orphan.pid);
+				} else {
+					killLeftoverProcessGroup(orphan.pid);
+				}
+			}
+		} catch (error) {
+			this.log(`Could not kill processes left by worker ${workerPid}: ${String(error)}`);
+		}
+	}
+
 	private async stopWorker(
 		worker: ResidentWorker,
 		removeDescriptor: boolean,
@@ -6960,6 +6982,9 @@ export class DaemonSupervisor {
 		}
 		if (directChild) {
 			await directChild.closed;
+		} else if (!processIdExists(entryPid)) {
+			// An adopted worker has no exit listener in this supervisor.
+			this.killExitedWorkerProcesses(entryPid, worker.descriptor.orphanProcessJournalPath);
 		}
 		assertStopStillApplies();
 		if (removeDescriptor && worker.descriptor.archiveOnStop) {

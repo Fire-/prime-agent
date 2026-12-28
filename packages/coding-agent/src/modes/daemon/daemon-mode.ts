@@ -7884,6 +7884,7 @@ export class AgentDaemon {
 		for (const state of [...this.sessions.values()]) {
 			await this.closeSession(state, closingReason);
 		}
+		killTrackedDetachedChildren();
 		for (const client of this.clients) {
 			client.detachInput();
 			client.socket.end();
