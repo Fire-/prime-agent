@@ -5129,6 +5129,7 @@ export class AgentDaemon {
 				}
 				await session.setModel(model, {
 					waitForExtensions: !(session.isStreaming || session.isCompacting),
+					persistDefault: command.persistDefault,
 				});
 				this.scheduleRosterFlush();
 				return success(command.id, "set_model", model);
@@ -5152,7 +5153,7 @@ export class AgentDaemon {
 
 			case "set_thinking_level": {
 				const state = this.getSessionState(command.activeSessionId);
-				state.runtime.session.setThinkingLevel(command.level);
+				state.runtime.session.setThinkingLevel(command.level, { persistDefault: command.persistDefault });
 				return success(command.id, "set_thinking_level");
 			}
 

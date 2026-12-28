@@ -264,13 +264,19 @@ async function runRpcModeWithConnectionInternal(
 				return success(id, command.type, rpcState);
 			}
 			case "set_model":
-				return success(id, command.type, await connection.setModel(command.provider, command.modelId));
+				return success(
+					id,
+					command.type,
+					await connection.setModel(command.provider, command.modelId, {
+						persistDefault: command.persistDefault,
+					}),
+				);
 			case "cycle_model":
 				return success(id, command.type, (await connection.cycleModel()) ?? null);
 			case "get_available_models":
 				return success(id, command.type, { models: await connection.getAvailableModels() });
 			case "set_thinking_level":
-				await connection.setThinkingLevel(command.level);
+				await connection.setThinkingLevel(command.level, { persistDefault: command.persistDefault });
 				return success(id, command.type);
 			case "cycle_thinking_level": {
 				const level = await connection.cycleThinkingLevel();

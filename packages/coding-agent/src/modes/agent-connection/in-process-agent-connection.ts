@@ -464,7 +464,11 @@ export class InProcessAgentConnection implements AgentConnection {
 		this.session.abortBash();
 	}
 
-	async setModel(provider: string, modelId: string): Promise<AgentConnectionModel> {
+	async setModel(
+		provider: string,
+		modelId: string,
+		options?: { persistDefault?: boolean },
+	): Promise<AgentConnectionModel> {
 		const registry = this.session.modelRegistry;
 		const availableModels = await registry.refreshAvailableModels();
 		const model =
@@ -475,7 +479,7 @@ export class InProcessAgentConnection implements AgentConnection {
 		if (!model) {
 			throw new Error(`Model not found: ${provider}/${modelId}`);
 		}
-		await this.session.setModel(model);
+		await this.session.setModel(model, { persistDefault: options?.persistDefault });
 		return model;
 	}
 
@@ -489,8 +493,8 @@ export class InProcessAgentConnection implements AgentConnection {
 		this.session.setScopedModels(scopedModels);
 	}
 
-	async setThinkingLevel(level: ThinkingLevel): Promise<void> {
-		this.session.setThinkingLevel(level);
+	async setThinkingLevel(level: ThinkingLevel, options?: { persistDefault?: boolean }): Promise<void> {
+		this.session.setThinkingLevel(level, options);
 	}
 
 	async setServiceTier(serviceTier: ServiceTier): Promise<void> {
