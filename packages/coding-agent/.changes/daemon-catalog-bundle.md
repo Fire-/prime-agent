@@ -1,0 +1,1 @@
+- Fixed the installed bundle failing to start the daemon catalog process, which broke session renaming, listing, and deletion through the daemon.
