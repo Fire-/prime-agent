@@ -1,0 +1,1 @@
+- Changed HTTP 402 provider failures to classify as permission errors, so they are no longer retried.

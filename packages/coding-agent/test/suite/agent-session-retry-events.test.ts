@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { AgentContinueError, type AgentEvent, type AgentTool, type ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
 	type AssistantMessage,
+	classifyStreamFailure,
 	fauxAssistantMessage,
 	fauxThinking,
 	fauxToolCall,
@@ -80,6 +81,34 @@ describe("AgentSession retry and event characterization", () => {
 		while (harnesses.length > 0) {
 			harnesses.pop()?.cleanup();
 		}
+	});
+
+	it("ends the run at once on a 402 billing rejection instead of retrying or waiting", async () => {
+		const harness = await createHarness({ settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } } });
+		harnesses.push(harness);
+
+		const message = fauxAssistantMessage("", { stopReason: "error", errorMessage: "Mistral API error (402)" });
+		harness.setResponses([
+			{
+				...message,
+				diagnostics: [
+					{
+						type: "provider_stream_failure",
+						timestamp: Date.now(),
+						details: { kind: classifyStreamFailure("SDKError", 402), status: 402 },
+					},
+				],
+			},
+			fauxAssistantMessage("must not be requested"),
+		]);
+
+		await harness.session.prompt("test");
+
+		const types = harness.events.map((event) => event.type);
+		expect(types.filter((type) => type === "agent_end")).toHaveLength(1);
+		expect(types).not.toContain("auto_retry_start");
+		expect(harness.faux.state.callCount).toBe(1);
+		expect(harness.session.isRetrying).toBe(false);
 	});
 
 	it("retries after a transient error and succeeds", async () => {
