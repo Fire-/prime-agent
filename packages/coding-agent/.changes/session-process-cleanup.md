@@ -1,0 +1,1 @@
+- Fixed background processes outliving the session or quality gate that started them.

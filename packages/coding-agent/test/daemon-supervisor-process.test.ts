@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ENV_AGENT_DIR, getCronJobsPath } from "../src/config.js";
+import { createAutonomousRuntimeState, refreshAutonomousQualityGates } from "../src/core/autonomous.js";
 import { AgentCronJobStore } from "../src/core/cron-jobs.js";
 import { readActiveOrphanProcesses } from "../src/core/orphan-process-journal.js";
 import {
@@ -694,6 +695,97 @@ describe("daemon supervisor resident workers", () => {
 		client.close();
 		await waitForSocketGone(socketPath);
 	}, 60_000);
+
+	it.each(["the session is killed", "the worker crashes"])(
+		"leaves no background processes behind when %s",
+		async (ending) => {
+			const root = tempDir();
+			const agentDir = join(root, "agent");
+			const projectDir = join(root, "project");
+			const socketPath = join(tmpdir(), `prime-supervisor-stray-${process.pid}-${randomUUID().slice(0, 8)}.sock`);
+			const extensionPidPath = join(root, "extension.pid");
+			mkdirSync(projectDir, { recursive: true });
+			mkdirSync(join(agentDir, "extensions"), { recursive: true });
+			// pi.exec() children stay in the worker's process group; `!` commands get their own.
+			writeFileSync(
+				join(agentDir, "extensions", "stray.ts"),
+				`export default function (pi) {
+	pi.on("session_start", async () => {
+		await pi.exec("sh", ["-c", 'sleep 60 >/dev/null 2>&1 & echo $! > ${extensionPidPath}']);
+	});
+}
+`,
+			);
+
+			const supervisor = spawnSupervisor(agentDir, socketPath, projectDir);
+			const client = await connectEventually(socketPath, supervisor);
+			const created = await client.request({
+				type: "create",
+				noSession: true,
+				config: { cwd: projectDir, agentDir, noTools: true },
+			});
+			if (!created.success) {
+				throw new Error(created.error);
+			}
+			const summary = requireSummary(created.data);
+			if (!summary.workerPid || !summary.activeSessionId) {
+				throw new Error("Worker did not expose its process identity");
+			}
+			workerPids.add(summary.workerPid);
+			const connection = await DaemonAgentConnection.attach(client, summary.activeSessionId, {
+				supportsExtensionUi: false,
+			});
+			const bash = await connection.executeBashAndWait("sleep 60 >/dev/null 2>&1 & echo $!");
+			const strays = [Number(bash.output.trim()), Number(readFileSync(extensionPidPath, "utf8"))];
+
+			try {
+				// A background job stays usable for as long as its session lives.
+				for (const pid of strays) expect(process.kill(pid, 0)).toBe(true);
+
+				if (ending === "the worker crashes") {
+					process.kill(summary.workerPid, "SIGKILL");
+				} else {
+					await client.request({ type: "kill", activeSessionId: summary.activeSessionId });
+				}
+
+				await Promise.all(strays.map((pid) => waitForProcessGone(pid)));
+			} finally {
+				for (const pid of strays) {
+					try {
+						process.kill(pid, "SIGKILL");
+					} catch {
+						// Already gone.
+					}
+				}
+			}
+
+			await client.request({ type: "shutdown" });
+			client.close();
+			await waitForSocketGone(socketPath);
+		},
+	);
+
+	it("kills what a quality gate command leaves running", async () => {
+		const directory = tempDir();
+		const pidPath = join(directory, "gate.pid");
+		const state = createAutonomousRuntimeState({
+			enabled: true,
+			gates: { commands: [`sleep 60 >/dev/null 2>&1 & echo $! > ${pidPath}`] },
+		});
+
+		await refreshAutonomousQualityGates(state, { cwd: directory });
+
+		const pid = Number(readFileSync(pidPath, "utf8"));
+		try {
+			await waitForProcessGone(pid);
+		} finally {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				// Already gone.
+			}
+		}
+	});
 
 	it("releases an adopted client-owned worker when disposal races supervisor replacement", async () => {
 		const root = tempDir();

@@ -10,8 +10,8 @@ import {
 	getShellConfig,
 	getShellEnv,
 	killProcessTree,
+	releaseDetachedChildPid,
 	trackDetachedChildPid,
-	untrackDetachedChildPid,
 } from "../../utils/shell.js";
 import type { ToolDefinition, ToolRenderResultOptions } from "../extensions/types.js";
 import { previewBashCommand } from "./code-preview.js";
@@ -105,7 +105,7 @@ export function createLocalBashOperations(options?: { shellPath?: string }): Bas
 				// on inherited stdio handles held by detached descendants.
 				waitForChildProcess(child)
 					.then((code) => {
-						if (child.pid) untrackDetachedChildPid(child.pid);
+						if (child.pid) releaseDetachedChildPid(child.pid);
 						if (timeoutHandle) clearTimeout(timeoutHandle);
 						if (signal) signal.removeEventListener("abort", onAbort);
 						if (signal?.aborted) {
@@ -119,7 +119,7 @@ export function createLocalBashOperations(options?: { shellPath?: string }): Bas
 						resolve({ exitCode: code });
 					})
 					.catch((err) => {
-						if (child.pid) untrackDetachedChildPid(child.pid);
+						if (child.pid) releaseDetachedChildPid(child.pid);
 						if (timeoutHandle) clearTimeout(timeoutHandle);
 						if (signal) signal.removeEventListener("abort", onAbort);
 						reject(err);

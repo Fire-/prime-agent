@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { delimiter, win32 } from "node:path";
 import { getBinDir } from "../config.js";
 import { recordOrphanProcessState } from "../core/orphan-process-journal.js";
-import { spawnHidden, spawnSyncHidden } from "./child-process.js";
+import { killLeftoverProcessGroup, spawnHidden, spawnSyncHidden } from "./child-process.js";
 
 export interface ShellConfig {
 	shell: string;
@@ -230,6 +230,38 @@ export function trackDetachedChildPid(pid: number): void {
 	recordOrphanProcessState(pid, true);
 }
 
+// Groups of finished commands that still have background jobs in them.
+const lingeringProcessGroups = new Set<number>();
+
+function processGroupExists(pgid: number): boolean {
+	if (process.platform === "win32") return false;
+	try {
+		process.kill(-pgid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/**
+ * Call when a command's shell exits. Its background jobs live as long as the session does, so a
+ * group that still has members stays tracked for killTrackedDetachedChildren().
+ */
+export function releaseDetachedChildPid(pid: number): void {
+	for (const pgid of lingeringProcessGroups) {
+		if (!processGroupExists(pgid)) {
+			lingeringProcessGroups.delete(pgid);
+			recordOrphanProcessState(pgid, false);
+		}
+	}
+	if (processGroupExists(pid)) {
+		trackedDetachedChildPids.delete(pid);
+		lingeringProcessGroups.add(pid);
+		return;
+	}
+	untrackDetachedChildPid(pid);
+}
+
 export function untrackDetachedChildPid(pid: number): void {
 	trackedDetachedChildPids.delete(pid);
 	recordOrphanProcessState(pid, false);
@@ -241,6 +273,11 @@ export function killTrackedDetachedChildren(): void {
 		recordOrphanProcessState(pid, false);
 	}
 	trackedDetachedChildPids.clear();
+	for (const pgid of lingeringProcessGroups) {
+		killLeftoverProcessGroup(pgid);
+		recordOrphanProcessState(pgid, false);
+	}
+	lingeringProcessGroups.clear();
 }
 
 /**
