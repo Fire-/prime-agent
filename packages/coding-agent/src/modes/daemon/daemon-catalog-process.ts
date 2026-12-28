@@ -18,6 +18,8 @@ import {
 } from "../../core/session-manager.js";
 import { spawnHidden } from "../../utils/child-process.js";
 
+declare const __PI_BUNDLED__: boolean | undefined;
+
 export const DAEMON_CATALOG_ROLE_ENV = "PRIME_AGENT_INTERNAL_DAEMON_CATALOG";
 const DAEMON_CATALOG_START_TIMEOUT_MS = 30_000;
 
@@ -354,7 +356,9 @@ export class DaemonCatalogClient {
 		let command: string;
 		let args: string[];
 		let environment = createCliSubprocessEnv({ ...process.env, [DAEMON_CATALOG_ROLE_ENV]: "1" });
-		if (isBunBinary) {
+		// An installed bundle ships only its external packages, so the unbundled dist/ entrypoint
+		// next to it cannot resolve its imports. The CLI entry handles the catalog role itself.
+		if (isBunBinary || (typeof __PI_BUNDLED__ !== "undefined" && __PI_BUNDLED__)) {
 			const launch = createCliSubprocessLaunchSpec(["--version"]);
 			command = launch.command;
 			args = launch.args;
@@ -371,9 +375,12 @@ export class DaemonCatalogClient {
 		const child = spawnHidden(command, args, {
 			cwd: process.cwd(),
 			env: environment,
-			stdio: ["ignore", "ignore", "ignore", "ipc"],
+			stdio: ["ignore", "ignore", "pipe", "ipc"],
 		});
 		this.child = child;
+		child.stderr?.on("data", (chunk: Buffer) => {
+			this.onDiagnostic(`Daemon catalog stderr: ${chunk.toString().trimEnd()}`);
+		});
 		child.on("message", (value: unknown) => this.handleMessage(value));
 		child.on("error", (error) => this.handleClose(child, error));
 		child.on("exit", (code, signal) =>
