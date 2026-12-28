@@ -133,6 +133,24 @@ Response:
 {"type": "response", "command": "abort", "success": true}
 ```
 
+#### clear_queue
+
+Drop queued steering and follow-up messages without aborting the current run. The response returns the dropped message texts.
+
+```json
+{"type": "clear_queue"}
+```
+
+Response:
+```json
+{
+  "type": "response",
+  "command": "clear_queue",
+  "success": true,
+  "data": {"steering": ["Focus on error handling"], "followUp": []}
+}
+```
+
 #### new_session
 
 Start a fresh session. Can be cancelled by a `session_before_switch` extension event handler.

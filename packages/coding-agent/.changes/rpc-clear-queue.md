@@ -1,0 +1,1 @@
+- Added the `clear_queue` RPC command, which drops queued steering and follow-up messages without aborting the run.

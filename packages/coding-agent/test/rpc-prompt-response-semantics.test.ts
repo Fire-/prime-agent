@@ -17,12 +17,14 @@ import { createTestResourceLoader } from "./utilities.js";
 const rpcIo = vi.hoisted(() => ({
 	outputLines: [] as string[],
 	lineHandler: undefined as ((line: string) => void) | undefined,
+	onWrite: undefined as ((line: string) => void) | undefined,
 }));
 
 vi.mock("../src/core/output-guard.js", () => ({
 	takeOverStdout: vi.fn(),
 	writeRawStdout: (line: string) => {
 		rpcIo.outputLines.push(line);
+		rpcIo.onWrite?.(line);
 	},
 }));
 
@@ -76,6 +78,15 @@ function parseOutputLines(outputLines: string[]): ParsedOutputLine[] {
 		.flatMap((line) => line.split("\n"))
 		.filter((line) => line.trim().length > 0)
 		.map((line) => JSON.parse(line) as ParsedOutputLine);
+}
+
+function nextRecord(matches: (record: ParsedOutputLine) => boolean): Promise<ParsedOutputLine> {
+	return new Promise((resolve) => {
+		rpcIo.onWrite = (line) => {
+			const record = parseOutputLines([line]).find(matches);
+			if (record) resolve(record);
+		};
+	});
 }
 
 function getPromptResponses(outputLines: string[], id: string): ParsedOutputLine[] {
@@ -282,6 +293,37 @@ describe("RPC prompt response semantics", () => {
 
 			await sleep(150);
 		} finally {
+			await cleanup();
+		}
+	});
+
+	it("drops queued messages on clear_queue without aborting the run", async () => {
+		const { lineHandler, session, cleanup } = await startRpcMode({ withAuth: true, responseDelayMs: 250 });
+		const send = (command: { id: string; type: string; message?: string }) => {
+			const response = nextRecord((record) => record.id === command.id);
+			lineHandler(JSON.stringify(command));
+			return response;
+		};
+
+		try {
+			const started = nextRecord((record) => record.type === "agent_start");
+			lineHandler(JSON.stringify({ id: "q0", type: "prompt", message: "Start" }));
+			await started;
+			await send({ id: "q1", type: "steer", message: "Steer this" });
+			await send({ id: "q2", type: "follow_up", message: "Queue this" });
+
+			const cleared = await send({ id: "q3", type: "clear_queue" });
+
+			expect(cleared).toMatchObject({
+				command: "clear_queue",
+				success: true,
+				data: { steering: ["Steer this"], followUp: ["Queue this"] },
+			});
+			expect(session.isStreaming).toBe(true);
+			expect(session.getSteeringMessages()).toEqual([]);
+			expect(session.getFollowUpMessages()).toEqual([]);
+		} finally {
+			rpcIo.onWrite = undefined;
 			await cleanup();
 		}
 	});

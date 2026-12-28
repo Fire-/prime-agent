@@ -234,6 +234,8 @@ async function runRpcModeWithConnectionInternal(
 			case "abort":
 				await connection.abort();
 				return success(id, command.type);
+			case "clear_queue":
+				return success(id, command.type, await connection.clearQueue());
 			case "new_session":
 				return success(
 					id,
