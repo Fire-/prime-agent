@@ -78,6 +78,8 @@ export function classifyStreamFailure(providerErrorType?: string, status?: numbe
 	if (/rate_limit|usage_limit|usage_not_included|throttl/.test(type) || status === 429) {
 		return "rate_limit";
 	}
+	// 402 is a plan or balance rejection: the same request keeps failing until the account changes.
+	if (status === 402) return "permission";
 	// Permission/403 shapes are entitlement or policy denials, not bad credentials: never auth-stale.
 	if (/authentication|unauthorized/.test(type) || status === 401) return "auth";
 	if (/permission|forbidden|access.?denied/.test(type) || status === 403) return "permission";

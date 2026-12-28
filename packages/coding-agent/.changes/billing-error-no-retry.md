@@ -1,0 +1,1 @@
+- Fixed a billing rejection (HTTP 402) being retried for about 15 minutes while the turn looked like it was still running.
