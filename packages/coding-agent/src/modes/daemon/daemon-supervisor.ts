@@ -76,6 +76,7 @@ import {
 import { CommandRecoveryJournal, createCommandIdempotencyKey } from "./command-recovery-journal.js";
 import { CompactAssistantStreamReconstructor, isCompactAssistantDelta } from "./compact-session-stream.js";
 import { DAEMON_CATALOG_ROLE_ENV, DaemonCatalogClient } from "./daemon-catalog-process.js";
+import { stripClientScopedEnv } from "./daemon-client-env.js";
 import {
 	DaemonSessionRecoveringError,
 	deserializeDaemonError,
@@ -3385,7 +3386,7 @@ export class DaemonSupervisor {
 			existing?.descriptor.orphanProcessJournalPath ?? join(this.descriptorDir, `${workerId}.orphans.jsonl`);
 		const launch = createCliSubprocessLaunchSpec(["--mode", "daemon", "--daemon-socket", socketPath]);
 		const workerEnvironment = createCliSubprocessEnv({
-			...process.env,
+			...stripClientScopedEnv(process.env),
 			...launchEnv,
 			[DAEMON_WORKER_ROLE_ENV]: "1",
 			[DAEMON_WORKER_TOKEN_ENV]: token,

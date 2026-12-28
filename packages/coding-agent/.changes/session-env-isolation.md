@@ -1,0 +1,1 @@
+- Fixed daemon sessions inheriting T3 Code, pane, and MISE_OFFLINE variables from whichever client happened to start the daemon.
